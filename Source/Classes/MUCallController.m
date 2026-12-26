@@ -16,10 +16,9 @@
 
     NSUUID           *_callUuid;
     
-    // When CallKit requests mute, use this to await the actual mute.
-    // CallKit seems to double-fire the request, so use a condition to
-    // let us await on both.
-    NSCondition      *_muteCondition;
+    // The mute state CallKit last requested, until the server confirms it.
+    // Only touched on the main thread.
+    NSNumber         *_pendingMute;
 }
 @end
 
@@ -64,6 +63,7 @@
 - (void) connectionEstablished:(MKConnection *)conn serverModel:(MKServerModel *)model {
     _connection = conn;
     _model = model;
+    _pendingMute = nil;
     [_model addDelegate:self];
 }
 
@@ -155,17 +155,17 @@
 
     NSLog(@"MUCallController: userSelfMuteDeafenStateChanged: muted=%@, deafened=%@", [user isSelfMuted] ? @"YES" : @"NO", [user isSelfDeafened] ? @"YES" : @"NO");
     
-    // When CallKit requests a mute, we set up an NSCondition to track it.
-    // If that condition exists, signal it upon our mute.
-    //
-    // Note that CallKit mutes typically send *2* requests, but we only
-    // request a mute state change on the first call.
-    BOOL isCallKitInitiated = _muteCondition != nil;
-    if (isCallKitInitiated) {
-        NSLog(@"MUCallController: signalling CallKit-initiated mute-state change");
-        [_muteCondition lock];
-        [_muteCondition broadcast];
-        [_muteCondition unlock];
+    // While a CallKit request is in flight, CallKit already shows the state we want.
+    // Swallow server echoes until the one that matches the latest request.
+    if (_pendingMute != nil) {
+        if ([_pendingMute boolValue] == [user isSelfMuted]) {
+            _pendingMute = nil;
+        }
+        return;
+    }
+
+    if (_callUuid == nil) {
+        NSLog(@"MUCallController: no call active, ignoring mute change");
         return;
     }
 
@@ -264,51 +264,17 @@
 - (void)provider:(CXProvider *)provider performSetMutedCallAction:(CXSetMutedCallAction *)action {
     NSLog(@"MUCallController: CallKit requested mute: %@", [action isMuted] ? @"YES" : @"NO");
 
-    // Requesting mute from inside the app sends an update to CallKit, which
-    // calls this callback... Just detect this no-op and short-circuit.
-    BOOL isNoop = [[_model connectedUser] isSelfMuted] == [action isMuted];
-    if (isNoop) {
-        NSLog(@"MUCallController: CallKit requested mute is no-op");
-        [action fulfill];
-        return;
-    }
-    
-    // provider:performSetMutedCallAction: seems to be called twice for every
-    // tap of the mute button in the UX. So we only request a state update
-    // once, then use an NSCondition to await that change for both calls.
-    if (_muteCondition == nil)
-    {
-        _muteCondition = [[NSCondition alloc] init];
+    // Skip requests that change nothing: CallKit fires this twice per tap, and also
+    // calls it for the app-initiated changes we report ourselves. Compare against the
+    // in-flight request, if any, so a quick second tap isn't mistaken for a no-op.
+    BOOL currentMute = _pendingMute != nil ? [_pendingMute boolValue] : [[_model connectedUser] isSelfMuted];
+    if (currentMute != [action isMuted]) {
+        _pendingMute = @([action isMuted]);
 
         // Unilaterally clear deafened state; sorry!
         [_model setSelfMuted:[action isMuted] andSelfDeafened:NO];
     }
-    
-    // Await the condition change.
-    NSCondition *cond = _muteCondition;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        [cond lock];
-        
-        // The CXSetMutedCallAction itself seems to timeout (and auto-fail)
-        // around 6s, so finish much more generously.
-        const NSTimeInterval WAIT_DURATION_S = 3.0;
-        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:WAIT_DURATION_S];
-        BOOL wasConditionSignalled = [cond waitUntilDate:deadline];
-        [cond unlock];
-        
-        // Succeed or fail the CXSetMutedCallAction appropriately.
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSLog(@"MUCallController: waited for condition, signalled: %@", wasConditionSignalled ? @"YES" : @"NO");
-            if (wasConditionSignalled) {
-                [action fulfill];
-            } else {
-                [action fail];
-            }
-            
-            // TODO: race?
-            self->_muteCondition = nil;
-       });
-    });
+    [action fulfill];
 }
 
 @end

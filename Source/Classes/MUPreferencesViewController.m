@@ -17,6 +17,8 @@
 
 #import <MumbleKit/MKCertificate.h>
 
+#import <MumbleKit/MKAudio.h>
+
 @interface MUPreferencesViewController () {
     UITextField *_activeTextField;
 }
@@ -47,6 +49,11 @@
 
 - (void) viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+
+    // CallKit stops MKAudio when a call ends, but the voice activity meter needs it.
+    if (![[MKAudio sharedAudio] isRunning]) {
+        [[MKAudio sharedAudio] start];
+    }
 
     if ([[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPad) {
         self.navigationController.navigationBar.barStyle = UIBarStyleBlackOpaque;

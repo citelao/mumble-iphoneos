@@ -18,6 +18,7 @@
 #import <MumbleKit/MKVersion.h>
 
 @interface MUApplicationDelegate () <UIApplicationDelegate,
+                                     MKAudioDelegate,
                                      UIAlertViewDelegate> {
     UIWindow                  *_window;
     UINavigationController    *_navigationController;
@@ -235,8 +236,15 @@
     settings.audioMixerDebug = [defaults boolForKey:@"AudioMixerDebug"];
     
     MKAudio *audio = [MKAudio sharedAudio];
+    [audio setDelegate:self];
     [audio updateAudioSettings:&settings];
     [audio restart];
+}
+
+// By default, MKAudio stops itself if the audio route changes in the background.
+// Keep it running during a call (e.g. connecting earbuds with the phone locked).
+- (BOOL) audioShouldBeRunning:(MKAudio *)audio {
+    return _connectionActive || [[UIApplication sharedApplication] applicationState] == UIApplicationStateActive;
 }
 
 // Reload application preferences...

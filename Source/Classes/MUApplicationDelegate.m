@@ -226,11 +226,9 @@
     settings.enableSideTone = [defaults boolForKey:@"AudioSidetone"];
     settings.sidetoneVolume = [defaults floatForKey:@"AudioSidetoneVolume"];
     
-    if ([defaults boolForKey:@"AudioSpeakerPhoneMode"]) {
-        settings.preferReceiverOverSpeaker = NO;
-    } else {
-        settings.preferReceiverOverSpeaker = YES;
-    }
+    // Don't let MKAudio default to the speaker: that sticks, so the call UI couldn't
+    // switch to the receiver. MUCallController applies AudioSpeakerPhoneMode instead.
+    settings.preferReceiverOverSpeaker = YES;
     
     settings.opusForceCELTMode = [defaults boolForKey:@"AudioOpusCodecForceCELTMode"];
     settings.audioMixerDebug = [defaults boolForKey:@"AudioMixerDebug"];

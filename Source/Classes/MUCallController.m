@@ -218,7 +218,7 @@
 
     [session setCategory:AVAudioSessionCategoryPlayAndRecord
                     mode:AVAudioSessionModeVoiceChat
-                 options:AVAudioSessionCategoryOptionAllowBluetoothHFP | AVAudioSessionCategoryOptionDefaultToSpeaker
+                 options:AVAudioSessionCategoryOptionAllowBluetoothHFP
                    error:&error];
 
     NSLog(@"AVAudioSession config error: %@", error);
@@ -242,6 +242,13 @@
     } else {
         NSLog(@"MUCallController: MKAudio running. RESTARTING it.");
         [[MKAudio sharedAudio] restart];
+    }
+
+    // Start on the speaker if the user prefers it (and has no headset connected). Unlike
+    // DefaultToSpeaker, the call UI can undo this override.
+    BOOL isOnReceiver = [[[[[audioSession currentRoute] outputs] firstObject] portType] isEqualToString:AVAudioSessionPortBuiltInReceiver];
+    if (isOnReceiver && [[NSUserDefaults standardUserDefaults] boolForKey:@"AudioSpeakerPhoneMode"]) {
+        [audioSession overrideOutputAudioPort:AVAudioSessionPortOverrideSpeaker error:nil];
     }
 }
 

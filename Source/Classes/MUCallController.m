@@ -252,10 +252,10 @@
 
 - (void)provider:(CXProvider *)provider performEndCallAction:(CXEndCallAction *)action {
     NSLog(@"CallKit performEndCallAction");
-    // Guard: if _callUuid is nil the call was already torn down from our side
+    // Guard: if this isn't the current call, it was already torn down from our side
     // (e.g. app-initiated disconnect). Calling disconnectCurrentCall here would
     // tear down a new connection the user may have already started.
-    if (_callUuid != nil) {
+    if ([action.callUUID isEqual:_callUuid]) {
         [self disconnectCurrentCall];
     }
     [action fulfill];
